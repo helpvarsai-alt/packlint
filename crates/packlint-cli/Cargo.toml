@@ -1,0 +1,22 @@
+[package]
+name = "packlint-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Command-line inspector, validator, and repacker for ZIP packs"
+
+[[bin]]
+name = "packlint"
+path = "src/main.rs"
+
+[dependencies]
+packlint-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+packlint-core = { workspace = true, features = ["test-fixtures"] }
+zip.workspace = true
+tempfile.workspace = true

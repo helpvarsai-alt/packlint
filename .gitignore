@@ -1,0 +1,6 @@
+/target
+/benchmarks/out
+__pycache__/
+*.pyc
+.venv/
+crates/packlint-py/target/
