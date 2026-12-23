@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
@@ -22,6 +22,19 @@ pub struct InspectOptions {
     pub sha256: bool,
 }
 
+/// Open an archive path after confirming it is a regular file.
+///
+/// FIFOs, sockets, and device files are rejected before opening, so a check
+/// cannot block waiting for data that never comes.
+pub(crate) fn open_regular_archive(path: &Path) -> Result<File> {
+    let metadata = std::fs::metadata(path)
+        .with_context(|| format!("cannot open archive `{}`", path.display()))?;
+    if !metadata.is_file() {
+        bail!("archive `{}` is not a regular file", path.display());
+    }
+    File::open(path).with_context(|| format!("cannot open archive `{}`", path.display()))
+}
+
 /// Inspect `path` with the given rules and default options.
 pub fn inspect_archive(path: &Path, rules: &CompiledRuleSet) -> Result<ArchiveReport> {
     inspect_archive_with(path, rules, &InspectOptions::default())
@@ -36,8 +49,7 @@ pub fn inspect_archive_with(
     rules: &CompiledRuleSet,
     options: &InspectOptions,
 ) -> Result<ArchiveReport> {
-    let file =
-        File::open(path).with_context(|| format!("cannot open archive `{}`", path.display()))?;
+    let file = open_regular_archive(path)?;
     let archive_bytes = file
         .metadata()
         .with_context(|| format!("cannot read metadata for `{}`", path.display()))?
@@ -67,8 +79,7 @@ pub fn inspect_archive_with(
     }
 
     let mut findings = Vec::new();
-    let mut raw_file = File::open(path)
-        .with_context(|| format!("cannot open archive `{}` for header checks", path.display()))?;
+    let mut raw_file = open_regular_archive(path)?;
 
     // The `zip` crate indexes entries by name, so exact duplicate names need a raw
     // scan of the central directory.

@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use zip::CompressionMethod;
 
-use crate::inspect::{directory_scan, is_junk_path, stream_hash, unsafe_path_reason};
+use crate::inspect::{
+    directory_scan, is_junk_path, open_regular_archive, stream_hash, unsafe_path_reason,
+};
 use crate::model::{DeduplicatedEntry, RemovedEntry, RepairPlan};
 
 /// Options for [`repair`].
@@ -37,15 +39,15 @@ pub fn repair(input: &Path, output: &Path, options: &RepairOptions) -> Result<Re
         );
     }
 
-    let file = File::open(&input_abs)
-        .with_context(|| format!("cannot open archive `{}`", input.display()))?;
+    let file = open_regular_archive(&input_abs)
+        .map_err(|err| err.context(format!("cannot open archive `{}`", input.display())))?;
     let mut archive = zip::ZipArchive::new(file)
         .with_context(|| format!("cannot read ZIP archive `{}`", input.display()))?;
 
     // Refuse archives that the `zip` crate cannot represent completely: exact
     // duplicate names are collapsed by its index, so copying them would lose data.
-    let mut raw_file = File::open(&input_abs)
-        .with_context(|| format!("cannot open archive `{}`", input.display()))?;
+    let mut raw_file = open_regular_archive(&input_abs)
+        .map_err(|err| err.context(format!("cannot open archive `{}`", input.display())))?;
     if let Ok(Some(scan)) = directory_scan(&mut raw_file) {
         if let Some(name) = scan.duplicates.first() {
             bail!(

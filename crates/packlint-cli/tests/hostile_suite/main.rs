@@ -7,6 +7,7 @@ mod hostile;
 
 mod broken_pipe;
 mod entries;
+mod non_regular;
 mod paths;
 mod repair;
 mod reports;

@@ -1,14 +1,13 @@
 //! Archive statistics: sizes, largest entries, extensions, and duplicate bloat.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
-use crate::inspect::{file_extension, is_junk_path, stream_hash};
+use crate::inspect::{file_extension, is_junk_path, open_regular_archive, stream_hash};
 
 /// One entry in the "largest entries" list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,8 +51,7 @@ pub struct ArchiveStats {
 
 /// Stream every entry of `path` and collect statistics. The archive is never extracted.
 pub fn archive_stats(path: &Path, top: usize) -> Result<ArchiveStats> {
-    let file =
-        File::open(path).with_context(|| format!("cannot open archive `{}`", path.display()))?;
+    let file = open_regular_archive(path)?;
     let archive_bytes = file
         .metadata()
         .with_context(|| format!("cannot read metadata for `{}`", path.display()))?
