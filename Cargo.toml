@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/packlint-core", "crates/packlint-cli"]
+members = ["crates/packlint-core", "crates/packlint-cli", "crates/packlint-py"]
 
 [workspace.package]
 version = "0.1.0"
