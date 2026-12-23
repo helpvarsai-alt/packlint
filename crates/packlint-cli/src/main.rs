@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -87,11 +88,24 @@ fn main() {
     let code = match run(cli) {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("error: {err:#}");
+            // Ignore a closed stderr; the exit code still reports the error.
+            let _ = writeln!(io::stderr(), "error: {err:#}");
             2
         }
     };
     std::process::exit(code);
+}
+
+/// Write a report to stdout. A consumer that closes the pipe (for example
+/// `packlint check pack.zip | head`) is not an error.
+fn emit(text: &str) -> Result<()> {
+    let stdout = io::stdout();
+    let mut lock = stdout.lock();
+    match lock.write_all(text.as_bytes()).and_then(|_| lock.flush()) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(err).context("cannot write to stdout"),
+    }
 }
 
 fn run(cli: Cli) -> Result<i32> {
@@ -142,9 +156,11 @@ fn check(
         report.passed = false;
     }
     match format {
-        Format::Text => print!("{}", render_text(&report, strict)),
-        Format::Json => println!("{}", serde_json::to_string_pretty(&report)?),
-        Format::Sarif => println!("{}", serde_json::to_string_pretty(&render_sarif(&report))?),
+        Format::Text => emit(&render_text(&report, strict))?,
+        Format::Json => emit(&format!("{}\n", serde_json::to_string_pretty(&report)?))?,
+        Format::Sarif => {
+            emit(&format!("{}\n", serde_json::to_string_pretty(&render_sarif(&report))?))?
+        }
     }
     Ok(if report.passed { 0 } else { 1 })
 }
@@ -152,16 +168,16 @@ fn check(
 fn stats(archive: &Path, top: usize, json: bool) -> Result<i32> {
     let stats = archive_stats(archive, top)?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&stats)?);
+        emit(&format!("{}\n", serde_json::to_string_pretty(&stats)?))?;
     } else {
-        print!("{}", render_stats_text(&stats));
+        emit(&render_stats_text(&stats))?;
     }
     Ok(0)
 }
 
 fn repair_command(archive: &Path, out: &Path, options: RepairOptions) -> Result<i32> {
     let plan = repair(archive, out, &options)?;
-    println!("{}", serde_json::to_string_pretty(&plan)?);
+    emit(&format!("{}\n", serde_json::to_string_pretty(&plan)?))?;
     Ok(0)
 }
 
@@ -173,6 +189,6 @@ fn init_rules(out: &Path) -> Result<i32> {
         );
     }
     fs::write(out, TEMPLATE_TOML).with_context(|| format!("cannot write `{}`", out.display()))?;
-    println!("Wrote {}", out.display());
+    emit(&format!("Wrote {}\n", out.display()))?;
     Ok(0)
 }

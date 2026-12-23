@@ -5,8 +5,10 @@
 #[path = "../../../../tests/hostile/mod.rs"]
 mod hostile;
 
+mod broken_pipe;
 mod entries;
 mod paths;
 mod repair;
 mod reports;
 mod support;
+mod stats_hostile;
