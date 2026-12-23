@@ -47,7 +47,7 @@ pub fn render_text(report: &ArchiveReport, strict: bool) -> String {
     ));
     if !report.duplicate_groups.is_empty() {
         out.push_str(&format!(
-            "Duplicates: {} duplicate groups, {} wasted\n",
+            "Duplicates: {}, {} wasted\n",
             count_label(report.duplicate_groups.len(), "group", "groups"),
             human_bytes(report.wasted_bytes),
         ));
@@ -182,9 +182,14 @@ pub fn render_stats_text(stats: &ArchiveStats) -> String {
         out.push_str("  none\n");
     }
     for ext in &stats.extensions {
+        let label = if ext.extension == "(none)" {
+            ext.extension.clone()
+        } else {
+            format!(".{}", ext.extension)
+        };
         out.push_str(&format!(
-            "  .{:<10} {:>6}  {:>10}\n",
-            ext.extension,
+            "  {:<11} {:>6}  {:>10}\n",
+            label,
             count_label(ext.count, "file", "files"),
             human_bytes(ext.uncompressed_bytes),
         ));
