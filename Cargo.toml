@@ -21,3 +21,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 tempfile = "3"
 crc32fast = "1"
 packlint-core = { path = "crates/packlint-core" }
+
+# Optimize dependencies for test runs so inflate/hash fixtures stay fast.
+[profile.dev.package."*"]
+opt-level = 2

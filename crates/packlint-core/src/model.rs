@@ -41,6 +41,8 @@ impl fmt::Display for Severity {
 #[serde(rename_all = "snake_case")]
 pub enum FindingKind {
     PathTraversal,
+    SuspiciousPath,
+    PathCollision,
     DuplicateEntryName,
     CaseCollision,
     SymlinkEntry,
@@ -59,12 +61,15 @@ pub enum FindingKind {
     ChecksumMismatch,
     LocalHeaderMismatch,
     EntryReadError,
+    EncryptedEntry,
 }
 
 impl FindingKind {
     /// Every kind, in the order used for deterministic sorting.
     pub const ALL: &'static [FindingKind] = &[
         FindingKind::PathTraversal,
+        FindingKind::SuspiciousPath,
+        FindingKind::PathCollision,
         FindingKind::DuplicateEntryName,
         FindingKind::CaseCollision,
         FindingKind::SymlinkEntry,
@@ -83,12 +88,15 @@ impl FindingKind {
         FindingKind::ChecksumMismatch,
         FindingKind::LocalHeaderMismatch,
         FindingKind::EntryReadError,
+        FindingKind::EncryptedEntry,
     ];
 
     /// Stable identifier used in JSON, text, and SARIF reports.
     pub fn as_str(self) -> &'static str {
         match self {
             FindingKind::PathTraversal => "path_traversal",
+            FindingKind::SuspiciousPath => "suspicious_path",
+            FindingKind::PathCollision => "path_collision",
             FindingKind::DuplicateEntryName => "duplicate_entry_name",
             FindingKind::CaseCollision => "case_collision",
             FindingKind::SymlinkEntry => "symlink_entry",
@@ -107,6 +115,7 @@ impl FindingKind {
             FindingKind::ChecksumMismatch => "checksum_mismatch",
             FindingKind::LocalHeaderMismatch => "local_header_mismatch",
             FindingKind::EntryReadError => "entry_read_error",
+            FindingKind::EncryptedEntry => "encrypted_entry",
         }
     }
 
@@ -125,6 +134,12 @@ impl FindingKind {
     pub fn description(self) -> &'static str {
         match self {
             FindingKind::PathTraversal => "Entry path can escape the extraction directory.",
+            FindingKind::SuspiciousPath => {
+                "Entry path uses characters or segments that extractors treat ambiguously."
+            }
+            FindingKind::PathCollision => {
+                "Two entry paths map to the same file after path normalization."
+            }
             FindingKind::DuplicateEntryName => "Archive contains the same entry path more than once.",
             FindingKind::CaseCollision => "Two entry paths differ only by letter case.",
             FindingKind::SymlinkEntry => "Archive entry is a symbolic link.",
@@ -157,6 +172,7 @@ impl FindingKind {
                 "Entry local file header does not match the central directory."
             }
             FindingKind::EntryReadError => "Entry data could not be read.",
+            FindingKind::EncryptedEntry => "Entry is encrypted and cannot be inspected.",
         }
     }
 }

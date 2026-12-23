@@ -62,6 +62,7 @@ pub fn inspect_archive_with(
             unix_mode: entry.unix_mode(),
             method: entry.compression(),
             header_start: entry.header_start(),
+            encrypted: entry.encrypted(),
         });
     }
 
@@ -91,7 +92,8 @@ pub fn inspect_archive_with(
         }
     }
 
-    let mut seen_lower: HashMap<String, String> = HashMap::new();
+    let mut seen_exact: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen_keys: HashMap<String, String> = HashMap::new();
     let mut file_names: Vec<&str> = Vec::new();
     let mut total_uncompressed_bytes: u64 = 0;
     let mut total_compressed_bytes: u64 = 0;
@@ -109,6 +111,14 @@ pub fn inspect_archive_with(
             file_names.push(name);
         }
 
+        if meta.encrypted {
+            findings.push(Finding::new(
+                FindingKind::EncryptedEntry,
+                Some(name),
+                "entry is encrypted; its contents cannot be inspected",
+            ));
+        }
+
         // Local header must agree with the central directory.
         match local_header_problem(&mut raw_file, meta) {
             Ok(None) => {}
@@ -124,26 +134,57 @@ pub fn inspect_archive_with(
             )),
         }
 
-        // Path safety.
-        if let Some(reason) = unsafe_path_reason(name) {
+        // Path safety: direct traversal, percent-encoded traversal, and ambiguous names.
+        let traversal_problems = traversal_problems(name);
+        let suspicious_problems = if traversal_problems.is_empty() {
+            suspicious_path_reasons(name, meta.is_dir)
+        } else {
+            Vec::new()
+        };
+        let has_traversal = !traversal_problems.is_empty();
+        for reason in &traversal_problems {
             findings.push(Finding::new(
                 FindingKind::PathTraversal,
                 Some(name),
                 format!("unsafe path: {reason}"),
             ));
         }
+        for reason in &suspicious_problems {
+            findings.push(Finding::new(
+                FindingKind::SuspiciousPath,
+                Some(name),
+                reason.clone(),
+            ));
+        }
 
-        // Case collisions between paths that exist in the archive index.
-        if config.case_sensitive_paths {
-            let lower = name.to_lowercase();
-            if let Some(first) = seen_lower.get(&lower) {
-                findings.push(Finding::new(
-                    FindingKind::CaseCollision,
-                    Some(name),
-                    format!("collides with `{first}` on case-insensitive file systems"),
-                ));
-            } else {
-                seen_lower.insert(lower, name.clone());
+        // Case and normalization collisions between paths in the archive index.
+        let exact_duplicate = !seen_exact.insert(name.clone());
+        if !has_traversal && !exact_duplicate {
+            let key = collision_key(name, config.case_sensitive_paths);
+            if !key.is_empty() {
+                if let Some(first) = seen_keys.get(&key) {
+                    if first != name {
+                        if first.to_lowercase() == name.to_lowercase() {
+                            findings.push(Finding::new(
+                                FindingKind::CaseCollision,
+                                Some(name),
+                                format!(
+                                    "collides with `{first}` on case-insensitive file systems"
+                                ),
+                            ));
+                        } else {
+                            findings.push(Finding::new(
+                                FindingKind::PathCollision,
+                                Some(name),
+                                format!(
+                                    "collides with `{first}` after path normalization (separators, `.` segments, trailing dots or spaces, or Unicode confusables)"
+                                ),
+                            ));
+                        }
+                    }
+                } else {
+                    seen_keys.insert(key, name.clone());
+                }
             }
         }
 
@@ -267,7 +308,7 @@ pub fn inspect_archive_with(
     // Pass 2: stream entry data in chunks to verify sizes and checksums and to hash.
     let mut contents: Vec<Option<EntryContent>> = vec![None; entries.len()];
     for (index, meta) in entries.iter().enumerate() {
-        if meta.is_dir {
+        if meta.is_dir || meta.encrypted {
             continue;
         }
         let mut reader = match archive.by_index(index) {
@@ -433,6 +474,7 @@ struct EntryMeta {
     unix_mode: Option<u32>,
     method: zip::CompressionMethod,
     header_start: u64,
+    encrypted: bool,
 }
 
 #[derive(Clone)]
@@ -532,10 +574,176 @@ pub fn unsafe_path_reason(name: &str) -> Option<&'static str> {
     if has_drive_prefix(name) {
         return Some("starts with a Windows drive prefix");
     }
-    if name.split('/').any(|component| component == "..") {
+    if name.split(['/', '\\']).any(|component| component == "..") {
         return Some("contains a `..` component");
     }
+    if name
+        .split(['/', '\\'])
+        .any(|component| component.starts_with("..") && component[2..].chars().all(|ch| ch == ' '))
+    {
+        return Some("contains a component that becomes `..` on Windows (trailing spaces)");
+    }
     None
+}
+
+/// Unicode characters that extractors or normalizers may treat as `/`, `\\`, or `.`.
+fn is_confusable_path_char(ch: char) -> bool {
+    matches!(ch, '／' | '∕' | '⁄' | '⧸' | '＼' | '⧵' | '．' | '﹒')
+}
+
+/// Invisible format characters: zero-width, bidi controls, and byte order marks.
+fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                out.push((high * 16 + low) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn traversal_problems(name: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    if let Some(reason) = unsafe_path_reason(name) {
+        problems.push(reason.to_string());
+    }
+    // Decode up to two rounds so double-encoded traversal is caught as well.
+    let mut current = name.to_string();
+    for _ in 0..2 {
+        if !current.contains('%') {
+            break;
+        }
+        let decoded = percent_decode(&current);
+        if decoded == current {
+            break;
+        }
+        if let Some(reason) = unsafe_path_reason(&decoded) {
+            problems.push(format!(
+                "percent-encoded name decodes to an unsafe path ({reason})"
+            ));
+            break;
+        }
+        current = decoded;
+    }
+    problems
+}
+
+fn suspicious_path_reasons(name: &str, is_dir: bool) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if name.is_empty() {
+        reasons.push("entry name is empty".to_string());
+        return reasons;
+    }
+    if name.len() > 4096 {
+        reasons.push(format!(
+            "path is {} bytes long, more than 4096",
+            name.len()
+        ));
+    }
+    if let Some(component) = name.split('/').find(|component| component.len() > 255) {
+        reasons.push(format!(
+            "path component is {} bytes long, more than 255",
+            component.len()
+        ));
+    }
+
+    let mut flagged_chars: Vec<char> = Vec::new();
+    for ch in name.chars() {
+        let suspicious = ch.is_control()
+            || is_confusable_path_char(ch)
+            || is_invisible_format_char(ch);
+        if suspicious && !flagged_chars.contains(&ch) {
+            flagged_chars.push(ch);
+        }
+    }
+    for ch in flagged_chars {
+        if ch.is_control() {
+            reasons.push(format!("contains control character U+{:04X}", ch as u32));
+        } else if is_confusable_path_char(ch) {
+            reasons.push(format!(
+                "contains a Unicode confusable for a path separator or dot (U+{:04X})",
+                ch as u32
+            ));
+        } else {
+            reasons.push(format!(
+                "contains an invisible formatting character (U+{:04X})",
+                ch as u32
+            ));
+        }
+    }
+
+    let components: Vec<&str> = name.split('/').collect();
+    let last = components.len() - 1;
+    for (index, component) in components.iter().enumerate() {
+        if component.is_empty() {
+            if index == 0 || (index == last && (is_dir || name.ends_with('/'))) {
+                continue;
+            }
+            reasons.push("contains an empty path segment".to_string());
+            continue;
+        }
+        if *component == "." {
+            reasons.push("contains a `.` segment".to_string());
+            continue;
+        }
+        if *component != ".." && (component.ends_with('.') || component.ends_with(' ')) {
+            reasons.push(format!(
+                "path component `{component}` ends with a dot or space"
+            ));
+        }
+    }
+    reasons
+}
+
+/// Key used to detect paths that map to the same file on common file systems.
+///
+/// Normalizes separators, drops empty and `.` segments, strips trailing dots
+/// and spaces from components, maps Unicode confusables, and optionally folds case.
+fn collision_key(name: &str, fold_case: bool) -> String {
+    let mut mapped = String::with_capacity(name.len());
+    for ch in name.chars() {
+        let mapped_char = match ch {
+            '／' | '∕' | '⁄' | '⧸' | '＼' | '⧵' => '/',
+            '．' | '﹒' => '.',
+            other => other,
+        };
+        mapped.push(mapped_char);
+    }
+    let components: Vec<String> = mapped
+        .split('/')
+        .filter(|component| !component.is_empty() && *component != ".")
+        .map(|component| {
+            if component == ".." {
+                "..".to_string()
+            } else {
+                let trimmed = component.trim_end_matches(['.', ' ']);
+                if fold_case {
+                    trimmed.to_lowercase()
+                } else {
+                    trimmed.to_string()
+                }
+            }
+        })
+        .filter(|component| !component.is_empty())
+        .collect();
+    components.join("/")
 }
 
 fn has_drive_prefix(name: &str) -> bool {

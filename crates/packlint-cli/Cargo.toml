@@ -20,3 +20,5 @@ serde_json.workspace = true
 packlint-core = { workspace = true, features = ["test-fixtures"] }
 zip.workspace = true
 tempfile.workspace = true
+crc32fast.workspace = true
+libc = "0.2"
