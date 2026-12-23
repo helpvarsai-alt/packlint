@@ -6,6 +6,9 @@
 mod hostile;
 
 mod broken_pipe;
+mod bombs;
+mod cli;
+mod corrupt;
 mod entries;
 mod non_regular;
 mod paths;

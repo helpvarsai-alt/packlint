@@ -875,6 +875,7 @@ pub(crate) fn directory_scan(file: &mut File) -> std::io::Result<Option<Director
     const ZIP64_LOCATOR_SIG: u32 = 0x0706_4b50;
     const ZIP64_EOCD_SIG: u32 = 0x0606_4b50;
     const CENTRAL_SIG: u32 = 0x0201_4b50;
+    const CENTRAL_HEADER_LEN: u64 = 46;
 
     let file_len = file.metadata()?.len();
     if file_len < 22 {
@@ -899,14 +900,18 @@ pub(crate) fn directory_scan(file: &mut File) -> std::io::Result<Option<Director
     let Some(eocd_pos) = eocd_pos else {
         return Ok(None);
     };
+    let eocd_abs = tail_start + eocd_pos as u64;
 
     let mut entry_count = read_u16(&tail, eocd_pos + 10) as u64;
-    let cd_size = read_u32(&tail, eocd_pos + 12) as u64;
+    let mut cd_size = read_u32(&tail, eocd_pos + 12) as u64;
     let mut cd_offset = read_u32(&tail, eocd_pos + 16) as u64;
 
+    // The central directory ends where the EOCD (or ZIP64 EOCD) begins. Using
+    // that end position works for prefixed archives (self-extracting stubs) and
+    // for concatenated archives, where the stored offsets are not file offsets.
+    let mut cd_end = eocd_abs;
     if entry_count == 0xffff || cd_size == 0xffff_ffff || cd_offset == 0xffff_ffff {
-        let eocd_abs = tail_start + eocd_pos as u64;
-        if eocd_abs < 20 {
+        if eocd_abs < 20 + 56 {
             return Ok(None);
         }
         let mut locator = [0u8; 20];
@@ -915,40 +920,78 @@ pub(crate) fn directory_scan(file: &mut File) -> std::io::Result<Option<Director
         if read_u32(&locator, 0) != ZIP64_LOCATOR_SIG {
             return Ok(None);
         }
+        let declared_offset = read_u64(&locator, 8);
+        // The ZIP64 EOCD record sits directly before its locator; the declared
+        // offset is relative to the archive start and can be shifted by a stub.
         let mut zip64 = [0u8; 56];
-        file.seek(SeekFrom::Start(read_u64(&locator, 8)))?;
+        let mut zip64_abs = eocd_abs - 20 - 56;
+        file.seek(SeekFrom::Start(zip64_abs))?;
         file.read_exact(&mut zip64)?;
         if read_u32(&zip64, 0) != ZIP64_EOCD_SIG {
-            return Ok(None);
+            if declared_offset > file_len.saturating_sub(56) {
+                return Ok(None);
+            }
+            zip64_abs = declared_offset;
+            file.seek(SeekFrom::Start(zip64_abs))?;
+            file.read_exact(&mut zip64)?;
+            if read_u32(&zip64, 0) != ZIP64_EOCD_SIG {
+                return Ok(None);
+            }
         }
         entry_count = read_u64(&zip64, 32);
+        cd_size = read_u64(&zip64, 40);
         cd_offset = read_u64(&zip64, 48);
+        cd_end = zip64_abs;
     }
 
-    if entry_count > 10_000_000 || cd_size > file_len || cd_offset > file_len {
+    if entry_count == 0 {
+        return Ok(Some(DirectoryScan {
+            entry_count: 0,
+            duplicates: Vec::new(),
+        }));
+    }
+    // Every central directory record is at least 46 bytes, so the declared
+    // count and size must agree. This bounds work for hostile headers.
+    if cd_size < CENTRAL_HEADER_LEN
+        || entry_count > cd_size / CENTRAL_HEADER_LEN
+        || cd_size > cd_end
+    {
+        return Ok(None);
+    }
+    let cd_start = cd_end - cd_size;
+    // A stored offset that disagrees with the measured directory start is fine
+    // for prefixed archives, but reject absurd values outright.
+    if cd_offset > file_len {
         return Ok(None);
     }
 
-    file.seek(SeekFrom::Start(cd_offset))?;
     let mut seen: HashSet<String> = HashSet::with_capacity((entry_count as usize).min(4096));
     let mut duplicates = Vec::new();
     let mut header = [0u8; 46];
+    let mut pos = cd_start;
     for _ in 0..entry_count {
+        if pos.saturating_add(CENTRAL_HEADER_LEN) > cd_end {
+            return Ok(None);
+        }
+        file.seek(SeekFrom::Start(pos))?;
         file.read_exact(&mut header)?;
         if read_u32(&header, 0) != CENTRAL_SIG {
             return Ok(None);
         }
-        let name_len = read_u16(&header, 28) as usize;
-        let skip = read_u16(&header, 30) as u64 + read_u16(&header, 32) as u64;
-        let mut name = vec![0u8; name_len];
+        let name_len = read_u16(&header, 28) as u64;
+        let extra_len = read_u16(&header, 30) as u64;
+        let comment_len = read_u16(&header, 32) as u64;
+        let record_len = CENTRAL_HEADER_LEN + name_len + extra_len + comment_len;
+        if pos.saturating_add(record_len) > cd_end {
+            return Ok(None);
+        }
+        let mut name = vec![0u8; name_len as usize];
         file.read_exact(&mut name)?;
         let name = String::from_utf8_lossy(&name).into_owned();
         if !seen.insert(name.clone()) {
             duplicates.push(name);
         }
-        if skip > 0 {
-            file.seek(SeekFrom::Current(skip as i64))?;
-        }
+        pos += record_len;
     }
     Ok(Some(DirectoryScan {
         entry_count: entry_count as usize,
