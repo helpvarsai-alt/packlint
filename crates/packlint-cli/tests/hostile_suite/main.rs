@@ -8,4 +8,5 @@ mod hostile;
 mod entries;
 mod paths;
 mod repair;
+mod reports;
 mod support;

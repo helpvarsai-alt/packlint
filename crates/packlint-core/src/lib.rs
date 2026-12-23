@@ -26,7 +26,7 @@ pub use model::{
     RepairPlan, Severity,
 };
 pub use repair::{repair, RepairOptions};
-pub use report::{human_bytes, render_sarif, render_stats_text, render_text};
+pub use report::{escape_text, human_bytes, render_sarif, render_stats_text, render_text, uri_reference};
 pub use rules::{
     load_rules, parse_rule_overrides, preset, resolve_rules, CompiledRuleSet, RuleOverrides,
     RuleSet, DEFAULT_PRESET, PRESET_NAMES, TEMPLATE_TOML,

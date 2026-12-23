@@ -21,6 +21,53 @@ pub fn human_bytes(bytes: u64) -> String {
     }
 }
 
+/// Escape control characters, backslashes, and invisible format characters for
+/// single-line terminal output. Printable non-ASCII text stays readable.
+pub fn escape_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\\' => out.push_str("\\\\"),
+            other if other.is_control() || is_invisible_format_char(other) => {
+                out.push_str(&format!("\\u{{{:x}}}", other as u32))
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn is_invisible_format_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+/// Percent-encode a path into a relative URI reference for SARIF.
+///
+/// Keeps unreserved ASCII characters and `/`; encodes everything else as UTF-8
+/// bytes, so spaces, `#`, `%`, backslashes, control characters, and non-ASCII
+/// characters produce a valid RFC 3986 URI reference.
+pub fn uri_reference(path: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        let allowed = byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/');
+        if allowed {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
 fn count_label(count: usize, singular: &str, plural: &str) -> String {
     if count == 1 {
         format!("{count} {singular}")
@@ -34,7 +81,7 @@ pub fn render_text(report: &ArchiveReport, strict: bool) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "Archive: {} ({}, {}, {})\n",
-        report.archive,
+        escape_text(&report.archive),
         human_bytes(report.archive_bytes),
         count_label(report.entry_count, "entry", "entries"),
         count_label(report.file_count, "file", "files"),
@@ -72,8 +119,8 @@ pub fn render_text(report: &ArchiveReport, strict: bool) -> String {
                 "  {:<7} [{}] {}: {}\n",
                 finding.severity.as_str(),
                 finding.kind.as_str(),
-                finding.path.as_deref().unwrap_or("<archive>"),
-                finding.message,
+                escape_text(finding.path.as_deref().unwrap_or("<archive>")),
+                escape_text(&finding.message),
             ));
         }
     }
@@ -103,7 +150,7 @@ pub fn render_sarif(report: &ArchiveReport) -> Value {
         .map(|finding| {
             let mut location = json!({
                 "physicalLocation": {
-                    "artifactLocation": {"uri": report.archive}
+                    "artifactLocation": {"uri": uri_reference(&report.archive)}
                 }
             });
             if let Some(path) = &finding.path {
@@ -139,7 +186,7 @@ pub fn render_stats_text(stats: &ArchiveStats) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "Archive: {} ({}, {}, {})\n",
-        stats.archive,
+        escape_text(&stats.archive),
         human_bytes(stats.archive_bytes),
         count_label(stats.entry_count, "entry", "entries"),
         count_label(stats.directory_count, "directory", "directories"),
@@ -173,7 +220,7 @@ pub fn render_stats_text(stats: &ArchiveStats) -> String {
             "  {:>3}. {:>10}  {}\n",
             index + 1,
             human_bytes(entry.uncompressed_bytes),
-            entry.path,
+            escape_text(&entry.path),
         ));
     }
 
@@ -185,7 +232,7 @@ pub fn render_stats_text(stats: &ArchiveStats) -> String {
         let label = if ext.extension == "(none)" {
             ext.extension.clone()
         } else {
-            format!(".{}", ext.extension)
+            format!(".{}", escape_text(&ext.extension))
         };
         out.push_str(&format!(
             "  {:<11} {:>6}  {:>10}\n",
