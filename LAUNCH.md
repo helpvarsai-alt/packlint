@@ -342,27 +342,36 @@ project is ready to publish.
 
 ### 1. Push the repository and tag from a machine with Git credentials
 
-The first upload was made through the GitHub API from a cloud VM that had no
-Git credential, so its commit SHAs can differ from the local ones. To make
-`origin/main` match the local repository and push tags:
+The public repository exists at
+<https://github.com/helpvarsai-alt/packlint> (public, description and topics
+set, Issues and Discussions enabled), but it is still empty: the cloud VM that
+made the commits has no Git credential, so the first push has not happened yet.
+From a machine with Git credentials for `helpvarsai-alt`, run:
 
 ```bash
 cd /path/to/packlint
+git branch -m main                                   # if the branch is not already main
 git remote add origin https://github.com/helpvarsai-alt/packlint.git
-git fetch origin
-git branch -m main
-git push --force-with-lease origin main
+git push -u origin main
 git tag -a v0.1.0 -m "packlint v0.1.0"
 git push origin v0.1.0
 ```
 
-Pushing the `v0.1.0` tag runs `.github/workflows/release.yml`, which builds the
-five platform archives and attaches them plus `SHA256SUMS.txt` to the release.
-Check the run with:
+The push of `main` runs `.github/workflows/ci.yml` (build with warnings as
+errors, all 76 tests, `sh -n install.sh`). Pushing the `v0.1.0` tag runs
+`.github/workflows/release.yml`, which builds the five platform archives and
+attaches them plus `SHA256SUMS.txt` to the release. Check both runs with:
 
 ```bash
 gh run list --repo helpvarsai-alt/packlint --limit 5
 gh run watch --repo helpvarsai-alt/packlint
+```
+
+After the release exists, test the real install script once:
+
+```bash
+PACKLINT_INSTALL_DIR=/tmp/packlint-test sh install.sh
+/tmp/packlint-test/packlint --version
 ```
 
 ### 2. crates.io (not published)
