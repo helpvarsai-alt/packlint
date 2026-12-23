@@ -1,6 +1,6 @@
 //! Streaming archive inspection with safety and rule checks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -72,27 +72,18 @@ pub fn inspect_archive_with(
 
     // The `zip` crate indexes entries by name, so exact duplicate names need a raw
     // scan of the central directory.
-    let directory_names = central_directory_names(&mut raw_file)
-        .ok()
-        .flatten();
-    if let Some(names) = &directory_names {
-        let mut seen: HashMap<&str, usize> = HashMap::new();
-        for (cd_index, name) in names.iter().enumerate() {
-            if let Some(first) = seen.get(name.as_str()) {
-                findings.push(Finding::new(
-                    FindingKind::DuplicateEntryName,
-                    Some(name),
-                    format!(
-                        "duplicate entry name (first seen at central directory entry #{first})"
-                    ),
-                ));
-            } else {
-                seen.insert(name.as_str(), cd_index);
-            }
+    let directory = directory_scan(&mut raw_file).ok().flatten();
+    if let Some(scan) = &directory {
+        for name in &scan.duplicates {
+            findings.push(Finding::new(
+                FindingKind::DuplicateEntryName,
+                Some(name),
+                "duplicate entry name (seen more than once in the central directory)",
+            ));
         }
     }
 
-    let mut seen_exact: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut seen_exact: HashSet<String> = HashSet::new();
     let mut seen_keys: HashMap<String, String> = HashMap::new();
     let mut file_names: Vec<&str> = Vec::new();
     let mut total_uncompressed_bytes: u64 = 0;
@@ -441,9 +432,9 @@ pub fn inspect_archive_with(
         .count();
     let warning_count = findings.len() - error_count;
 
-    let entry_count = directory_names
+    let entry_count = directory
         .as_ref()
-        .map(|names| names.len())
+        .map(|scan| scan.entry_count)
         .unwrap_or(entries.len());
 
     Ok(ArchiveReport {
@@ -855,11 +846,20 @@ fn read_u64(bytes: &[u8], offset: usize) -> u64 {
     ])
 }
 
-/// Read entry names directly from the central directory, including duplicates.
+/// Result of reading the central directory directly.
+pub(crate) struct DirectoryScan {
+    /// Number of central directory records, including hidden duplicates.
+    pub entry_count: usize,
+    /// Names that appear more than once in the central directory.
+    pub duplicates: Vec<String>,
+}
+
+/// Scan the central directory for entry count and duplicate names.
 ///
-/// Returns `None` when the directory cannot be parsed; the caller then relies on
-/// the `zip` crate alone.
-fn central_directory_names(file: &mut File) -> std::io::Result<Option<Vec<String>>> {
+/// The `zip` crate indexes entries by name and hides exact duplicates, so this
+/// scan reads the records directly. Returns `None` when the directory cannot
+/// be parsed; the caller then relies on the `zip` crate alone.
+pub(crate) fn directory_scan(file: &mut File) -> std::io::Result<Option<DirectoryScan>> {
     const EOCD_SIG: u32 = 0x0605_4b50;
     const ZIP64_LOCATOR_SIG: u32 = 0x0706_4b50;
     const ZIP64_EOCD_SIG: u32 = 0x0606_4b50;
@@ -919,7 +919,8 @@ fn central_directory_names(file: &mut File) -> std::io::Result<Option<Vec<String
     }
 
     file.seek(SeekFrom::Start(cd_offset))?;
-    let mut names = Vec::with_capacity(entry_count as usize);
+    let mut seen: HashSet<String> = HashSet::with_capacity((entry_count as usize).min(4096));
+    let mut duplicates = Vec::new();
     let mut header = [0u8; 46];
     for _ in 0..entry_count {
         file.read_exact(&mut header)?;
@@ -930,10 +931,16 @@ fn central_directory_names(file: &mut File) -> std::io::Result<Option<Vec<String
         let skip = read_u16(&header, 30) as u64 + read_u16(&header, 32) as u64;
         let mut name = vec![0u8; name_len];
         file.read_exact(&mut name)?;
-        names.push(String::from_utf8_lossy(&name).into_owned());
+        let name = String::from_utf8_lossy(&name).into_owned();
+        if !seen.insert(name.clone()) {
+            duplicates.push(name);
+        }
         if skip > 0 {
             file.seek(SeekFrom::Current(skip as i64))?;
         }
     }
-    Ok(Some(names))
+    Ok(Some(DirectoryScan {
+        entry_count: entry_count as usize,
+        duplicates,
+    }))
 }

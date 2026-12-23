@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use zip::CompressionMethod;
 
-use crate::inspect::{is_junk_path, stream_hash};
+use crate::inspect::{directory_scan, is_junk_path, stream_hash, unsafe_path_reason};
 use crate::model::{DeduplicatedEntry, RemovedEntry, RepairPlan};
 
 /// Options for [`repair`].
@@ -29,7 +29,8 @@ pub fn repair(input: &Path, output: &Path, options: &RepairOptions) -> Result<Re
     let input_abs = fs::canonicalize(input)
         .with_context(|| format!("cannot open archive `{}`", input.display()))?;
     let output_abs = resolve_output_path(output)?;
-    if input_abs == output_abs {
+    let existing_output = fs::canonicalize(output).ok();
+    if input_abs == output_abs || existing_output.as_deref() == Some(input_abs.as_path()) {
         bail!(
             "output path `{}` is the input archive; packlint never modifies the input",
             output.display()
@@ -40,6 +41,18 @@ pub fn repair(input: &Path, output: &Path, options: &RepairOptions) -> Result<Re
         .with_context(|| format!("cannot open archive `{}`", input.display()))?;
     let mut archive = zip::ZipArchive::new(file)
         .with_context(|| format!("cannot read ZIP archive `{}`", input.display()))?;
+
+    // Refuse archives that the `zip` crate cannot represent completely: exact
+    // duplicate names are collapsed by its index, so copying them would lose data.
+    let mut raw_file = File::open(&input_abs)
+        .with_context(|| format!("cannot open archive `{}`", input.display()))?;
+    if let Ok(Some(scan)) = directory_scan(&mut raw_file) {
+        if let Some(name) = scan.duplicates.first() {
+            bail!(
+                "archive has duplicate entry name `{name}`; run `packlint check` and fix the archive first"
+            );
+        }
+    }
 
     let mut entries = Vec::with_capacity(archive.len());
     for index in 0..archive.len() {
@@ -54,6 +67,15 @@ pub fn repair(input: &Path, output: &Path, options: &RepairOptions) -> Result<Re
             method: entry.compression(),
             unix_mode: entry.unix_mode(),
         });
+    }
+    // Refuse to copy unsafe paths into a new archive. Repair never writes them.
+    for entry in &entries {
+        if let Some(reason) = unsafe_path_reason(&entry.name) {
+            bail!(
+                "archive entry `{}` has an unsafe path ({reason}); packlint repair will not copy unsafe paths",
+                entry.name
+            );
+        }
     }
 
     let mut plan = RepairPlan {
