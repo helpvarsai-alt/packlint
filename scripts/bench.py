@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Benchmark packlint on small, medium, and large synthetic archives.
 
-Records wall time and peak resident memory (RSS) for each command.
-Uses only the Python standard library.
+Records wall time and peak resident memory (RSS) for each command, plus
+`unzip -t` on the same archives when it is installed. Peak RSS is measured by
+`scripts/measure.c` (compiled on the fly with cc) so the Python parent's memory
+does not inflate the child's number. Uses only the Python standard library.
 
 Usage:
     python3 scripts/bench.py
@@ -33,6 +35,12 @@ ARCHIVES = [
 COMMANDS = [
     ("check", ["check", "{archive}", "--preset", "generic", "--format", "json"]),
     ("stats", ["stats", "{archive}", "--json"]),
+]
+
+# External tools run on the same archives for comparison, when installed.
+# {archive} is replaced with the archive path.
+EXTERNAL_COMMANDS = [
+    ("unzip -t", ["unzip", "-t", "{archive}"]),
 ]
 
 MIB = 1024 * 1024
@@ -88,8 +96,43 @@ def build_archive(path: Path, target_mib: int, file_count: int, seed: int) -> di
     }
 
 
-def run_measured(command: list) -> dict:
+def build_measure_helper(root: Path, out_dir: Path):
+    """Compile scripts/measure.c, a tiny launcher that reports the child's real peak RSS.
+
+    A Python parent already uses ~20 MiB, and on Linux the fork/exec child
+    inherits that as its RSS high-water mark. The helper keeps the parent small
+    so the numbers belong to the measured tool. Returns None when no C compiler
+    is available; the caller then falls back to os.wait4 (with an inflated floor).
+    """
+    src = root / "scripts" / "measure.c"
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if cc is None or not src.is_file():
+        return None
+    helper = out_dir / "measure"
+    if not helper.is_file() or helper.stat().st_mtime < src.stat().st_mtime:
+        subprocess.run([cc, "-O2", "-o", str(helper), str(src)], check=True)
+    return helper
+
+
+def run_measured(command: list, helper=None, work_dir: Path = None) -> dict:
     """Run `command` and return wall time, peak RSS, exit code, and stderr."""
+    if helper is not None:
+        err_path = work_dir / "measure-stderr.txt"
+        probe = subprocess.run(
+            [str(helper), str(err_path)] + command,
+            capture_output=True,
+            text=True,
+        )
+        if probe.returncode != 0:
+            raise RuntimeError(f"measure helper failed: {probe.stderr.strip()}")
+        wall, rss, code = probe.stdout.split()
+        stderr = err_path.read_text(errors="replace") if err_path.exists() else ""
+        return {
+            "wall_seconds": float(wall),
+            "peak_rss_mib": float(rss),
+            "exit_code": int(code),
+            "stderr": stderr.strip(),
+        }
     start = time.perf_counter()
     proc = subprocess.Popen(
         command,
@@ -121,6 +164,7 @@ def main() -> int:
     parser.add_argument("--results", default="benchmarks/results.md", help="markdown results file")
     parser.add_argument("--json", default="benchmarks/results.json", help="JSON results file")
     parser.add_argument("--no-build", action="store_true", help="skip cargo build --release")
+    parser.add_argument("--repeat", type=int, default=1, help="runs per command; reports the median")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
@@ -138,6 +182,9 @@ def main() -> int:
 
     out_dir = (root / args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    helper = build_measure_helper(root, out_dir)
+    if helper is None:
+        print("note: cc not found; peak RSS uses os.wait4 and includes the Python parent's memory floor", flush=True)
     results = []
     archive_rows = []
 
@@ -151,11 +198,23 @@ def main() -> int:
             f"{facts['uncompressed_bytes'] / MIB:.1f} MiB uncompressed",
             flush=True,
         )
-        for label, template in COMMANDS:
-            command = [str(binary)] + [
-                part.format(archive=str(archive_path)) for part in template
-            ]
-            outcome = run_measured(command)
+        runs = [(label, [str(binary)] + template) for label, template in COMMANDS]
+        for label, template in EXTERNAL_COMMANDS:
+            if shutil.which(template[0]) is None:
+                print(f"  skipping {label}: {template[0]} not installed", flush=True)
+                continue
+            runs.append((label, template))
+        for label, template in runs:
+            command = [part.format(archive=str(archive_path)) for part in template]
+            samples = [run_measured(command, helper=helper, work_dir=out_dir) for _ in range(max(1, args.repeat))]
+            walls = sorted(sample["wall_seconds"] for sample in samples)
+            rss = sorted(sample["peak_rss_mib"] for sample in samples)
+            outcome = {
+                "wall_seconds": walls[len(walls) // 2],
+                "peak_rss_mib": rss[len(rss) // 2],
+                "exit_code": samples[-1]["exit_code"],
+                "stderr": samples[-1]["stderr"],
+            }
             outcome.update(
                 {
                     "archive": name,
@@ -168,7 +227,7 @@ def main() -> int:
             results.append(outcome)
             status = "ok" if outcome["exit_code"] == 0 else f"exit {outcome['exit_code']}"
             print(
-                f"  {label:<5} {outcome['wall_seconds']:.3f} s  "
+                f"  {label:<8} {outcome['wall_seconds']:.3f} s  "
                 f"{outcome['peak_rss_mib']:.1f} MiB peak RSS  ({status})",
                 flush=True,
             )
@@ -185,7 +244,9 @@ def main() -> int:
         f"- Generated: {generated}",
         f"- Tool: {version}",
         f"- Machine: {uname.system} {uname.release} {uname.machine}, {os.cpu_count()} logical CPUs",
-        "- Commands: `check --preset generic --format json` and `stats --json`",
+        "- Commands: `packlint check --preset generic --format json`, `packlint stats --json`, and `unzip -t` (same archives)",
+        "- Peak RSS measured by `scripts/measure.c`, a tiny fork/exec launcher (Linux `ru_maxrss`, KiB; macOS bytes)",
+        f"- Runs per command: {max(1, args.repeat)}; table shows the median",
         "",
         "| Archive | Compressed (MiB) | Uncompressed (MiB) | Entries | Command | Wall time (s) | Peak RSS (MiB) | Exit |",
         "|---|---:|---:|---:|---|---:|---:|---:|",

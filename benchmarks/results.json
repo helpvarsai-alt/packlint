@@ -1,11 +1,11 @@
 {
-  "generated": "2026-12-23 14:20 UTC",
+  "generated": "2026-12-23 16:04 UTC",
   "tool": "packlint 0.1.0",
   "machine": "Linux 4.19.0-gvisor x86_64",
   "runs": [
     {
-      "wall_seconds": 0.021651726000072813,
-      "peak_rss_mib": 23.43359375,
+      "wall_seconds": 0.027749,
+      "peak_rss_mib": 7.8,
       "exit_code": 0,
       "stderr": "",
       "archive": "small",
@@ -15,8 +15,8 @@
       "uncompressed_mib": 1.9926328659057617
     },
     {
-      "wall_seconds": 0.021896527000080823,
-      "peak_rss_mib": 23.43359375,
+      "wall_seconds": 0.019469,
+      "peak_rss_mib": 7.5,
       "exit_code": 0,
       "stderr": "",
       "archive": "small",
@@ -26,8 +26,19 @@
       "uncompressed_mib": 1.9926328659057617
     },
     {
-      "wall_seconds": 0.2137978750001821,
-      "peak_rss_mib": 24.93359375,
+      "wall_seconds": 0.031656,
+      "peak_rss_mib": 8.7,
+      "exit_code": 0,
+      "stderr": "",
+      "archive": "small",
+      "command": "unzip -t",
+      "entries": 157,
+      "compressed_mib": 1.3598098754882812,
+      "uncompressed_mib": 1.9926328659057617
+    },
+    {
+      "wall_seconds": 0.228341,
+      "peak_rss_mib": 8.4,
       "exit_code": 0,
       "stderr": "",
       "archive": "medium",
@@ -37,8 +48,8 @@
       "uncompressed_mib": 23.9123477935791
     },
     {
-      "wall_seconds": 0.1258271770002466,
-      "peak_rss_mib": 24.93359375,
+      "wall_seconds": 0.109231,
+      "peak_rss_mib": 8.5,
       "exit_code": 0,
       "stderr": "",
       "archive": "medium",
@@ -48,8 +59,19 @@
       "uncompressed_mib": 23.9123477935791
     },
     {
-      "wall_seconds": 0.739521047999915,
-      "peak_rss_mib": 27.9375,
+      "wall_seconds": 0.218308,
+      "peak_rss_mib": 7.9,
+      "exit_code": 0,
+      "stderr": "",
+      "archive": "medium",
+      "command": "unzip -t",
+      "entries": 1207,
+      "compressed_mib": 16.445213317871094,
+      "uncompressed_mib": 23.9123477935791
+    },
+    {
+      "wall_seconds": 0.824343,
+      "peak_rss_mib": 13.7,
       "exit_code": 0,
       "stderr": "",
       "archive": "large",
@@ -59,12 +81,23 @@
       "uncompressed_mib": 123.89932346343994
     },
     {
-      "wall_seconds": 0.4914379589999953,
-      "peak_rss_mib": 27.9375,
+      "wall_seconds": 0.645407,
+      "peak_rss_mib": 10.0,
       "exit_code": 0,
       "stderr": "",
       "archive": "large",
       "command": "stats",
+      "entries": 5007,
+      "compressed_mib": 87.46994304656982,
+      "uncompressed_mib": 123.89932346343994
+    },
+    {
+      "wall_seconds": 1.32429,
+      "peak_rss_mib": 7.6,
+      "exit_code": 0,
+      "stderr": "",
+      "archive": "large",
+      "command": "unzip -t",
       "entries": 5007,
       "compressed_mib": 87.46994304656982,
       "uncompressed_mib": 123.89932346343994
