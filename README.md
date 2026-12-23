@@ -14,11 +14,19 @@ Built in Rust as a Cargo workspace:
 
 ## What it checks
 
-- **Unsafe paths**: `..` components, leading `/`, Windows drive prefixes, UNC
-  prefixes, and backslashes.
+- **Unsafe paths**: `..` components (including trailing-dot or trailing-space
+  forms), leading `/`, Windows drive prefixes, UNC prefixes, backslashes, and
+  percent-encoded traversal decoded up to two rounds.
+- **Suspicious paths** (`suspicious_path`): empty names, `.` or empty path
+  segments, Unicode separator and dot confusables, control characters, ANSI
+  escapes, zero-width and bidirectional formatting characters, trailing dots or
+  spaces, and names longer than 255 bytes.
 - **Duplicate and colliding names**: exact duplicate entry names (read from the
-  raw central directory) and paths that differ only by letter case.
-- **Attributes**: symbolic links and special files.
+  raw central directory, which also works for prefixed and concatenated
+  archives), paths that collide after normalization (`path_collision`), and
+  paths that differ only by letter case (`case_collision`).
+- **Attributes**: symbolic links, hard links, device files, and other special
+  entries, plus entries with encrypted flags (`encrypted_entry`).
 - **Headers and data**: local header vs. central directory (signature, name,
   method, CRC32), declared vs. actual uncompressed size, and CRC32 mismatches.
 - **Size bombs**: per-entry limit, total uncompressed limit, and expansion ratio
@@ -250,8 +258,9 @@ cannot be read during `repair` exits `2`.
 ```
 
 `passed` is `false` when there are errors, or when `--strict` turns any warning
-into a failure. Finding kinds: `path_traversal`, `duplicate_entry_name`,
-`case_collision`, `symlink_entry`, `special_file_entry`, `entry_too_large`,
+into a failure. Finding kinds: `path_traversal`, `suspicious_path`,
+`path_collision`, `duplicate_entry_name`, `case_collision`, `encrypted_entry`,
+`symlink_entry`, `special_file_entry`, `entry_too_large`,
 `media_limit_exceeded`, `total_uncompressed_too_large`,
 `expansion_ratio_exceeded`, `missing_required_file`, `forbidden_path`,
 `disallowed_extension`, `junk_file`, `empty_file`, `duplicate_blob`,
@@ -261,13 +270,27 @@ API is called with `InspectOptions { sha256: true }`.
 
 `--format sarif` emits SARIF 2.1.0 with one rule per finding kind present and
 one result per finding. Each result points at the archive and carries the entry
-path in `locations[0].logicalLocations[0].fullyQualifiedName`.
+path in `locations[0].logicalLocations[0].fullyQualifiedName`. The archive URI
+is a percent-encoded relative URI reference, so spaces, `#`, `%`, backslashes,
+control characters, and non-ASCII characters are valid in SARIF.
+
+Text reports escape control characters, backslashes, and invisible format
+characters in archive paths, entry paths, messages, and extension labels, so an
+entry name cannot inject report lines or terminal escape sequences. JSON output
+uses standard JSON string escaping. Reports contain only the archive path as it
+was given on the command line; no absolute host path is added.
 
 ## Repair safety
 
 - The input archive is never opened for writing. When the resolved output path
   equals the input path (including through relative paths or symlinks), the
   command refuses with exit code 2.
+- Repair refuses archives with duplicate entry names (the `zip` index cannot
+  represent both copies) and archives with traversal paths, instead of copying
+  unsafe names or silently dropping data.
+- `check`, `stats`, and `repair` reject paths that are not regular files (FIFOs,
+  devices, sockets) with exit code 2 before opening them, so a check cannot
+  block forever.
 - The new archive is written to a temporary file (`NamedTempFile`) in the
   target folder, flushed with `sync_all`, then renamed into place. If copying
   fails, the temporary file is removed and no partial output remains.
@@ -275,6 +298,41 @@ path in `locations[0].logicalLocations[0].fullyQualifiedName`.
   UNIX permission bits. Directories stay directories.
 - The command prints a JSON change manifest with `kept`, `removed`, and
   `deduplicated` entries plus byte totals.
+
+## Limits
+
+- `packlint` never extracts archives and does not open nested archives. A ZIP
+  inside a ZIP is treated as bytes; its inner entry names are not inspected.
+- Archive checks are lexical and based on the ZIP central directory and the
+  `zip` crate. Filesystem-specific rules beyond the normalizations above (for
+  example NTFS alternate data streams or filesystem-specific Unicode
+  normalization forms) are not modelled.
+- Path checks use the central directory names. A local header whose name
+  disagrees with the central directory is reported as `local_header_mismatch`,
+  but the data pass reads entries through the `zip` crate.
+- Exact duplicate names are found by a raw central-directory scan. If the
+  directory is too corrupt for that scan, packlint falls back to the `zip`
+  crate's entries, which hide exact duplicates, and still reports whatever else
+  it can read.
+- The `zip` crate rejects archives that use an unknown compression method when
+  it opens them, so such an archive exits with code 2; individual unsupported
+  entries are not reported as findings.
+- `check` skips the content pass for encrypted entries and reports
+  `encrypted_entry`; encrypted data is never decrypted. AES details are not
+  validated.
+- `stats` reads every entry completely and has no size cap. Memory stays flat
+  (streaming chunks), but time grows with the uncompressed size, so a very
+  large bomb takes time proportional to its contents.
+- `repair` copies kept entries as-is, including symlinks, special-file names,
+  suspicious paths, and encryption flags; it only refuses traversal paths and
+  duplicate names. It cannot repair an archive the `zip` crate cannot open.
+- The regular-file check happens before opening the archive. A path replaced
+  between the check and the open is not defended against.
+- Checks are single-threaded. There is no wall-clock timeout per entry; limits
+  come from `max_entry_bytes`, `max_total_uncompressed_bytes`, and
+  `max_expansion_ratio`.
+- Read-only output directory and permission checks in the test suite are Unix
+  specific; on Windows those cases are not exercised.
 
 ## Benchmarks
 
@@ -341,13 +399,18 @@ packlint.repack("pack.zip", "preview.zip", {"dry_run": True})
 
 ```bash
 cargo build --workspace      # zero warnings
-cargo test --workspace       # 44 tests: 32 core unit tests + 12 CLI integration tests
+cargo test --workspace       # 76 tests: 32 core + 12 CLI + 32 hostile integration tests
 ```
 
 The tests build their own ZIP fixtures. `crates/packlint-core/src/test_zip.rs`
 writes stored entries with raw headers so tests can create unsafe names,
 symlinks, duplicate names, wrong CRCs, wrong sizes, and mismatched local
-headers. Supported by fixture tests:
+headers. `tests/hostile/mod.rs` is a shared hostile-archive builder (raw
+headers, flags, fake sizes, fixed-Huffman deflate bombs) used by
+`crates/packlint-cli/tests/hostile_suite/`; fixtures are generated by code at
+run time, so no binary archives are committed. See [REDTEAM.md](REDTEAM.md) for
+the attacks, the bugs found, and the tests that cover them. Supported by
+fixture tests:
 
 - valid pack passing `addon-pack`
 - zip-slip paths (`../`, `/abs`, drive prefix, backslash, UNC)
@@ -357,6 +420,11 @@ headers. Supported by fixture tests:
 - oversized entry under `max_entry_bytes`
 - atomic repair: input bytes unchanged, no temp files left, dry-run writes
   nothing, same-path output refused, failed copy cleans up the temp file
+- hostile archives: zip-slip variants, homoglyphs, encoded names, path
+  collisions, encrypted and special entries, duplicate names and blobs,
+  corrupt or truncated files, prefixed and concatenated archives, zip bombs,
+  lying sizes, broken configs, bad arguments, exit codes, report validity and
+  escaping, and repair safety against FIFOs and read-only folders
 
 ## License
 
