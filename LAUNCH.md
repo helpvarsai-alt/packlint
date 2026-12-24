@@ -337,37 +337,32 @@ Code, README, demo recording and release notes:
 
 ## Publishing later
 
-Not done yet, by request. These are the exact commands Vars would run when the
-project is ready to publish.
+The repository and the `v0.1.0` release are live. crates.io, PyPI and Homebrew
+are not done yet. These are the exact commands Vars would run when the project
+is ready to publish.
 
-### 1. Push the repository and tag from a machine with Git credentials
+### 1. Repository and release (done)
 
-The public repository exists at
-<https://github.com/helpvarsai-alt/packlint> (public, description and topics
-set, Issues and Discussions enabled), but it is still empty: the cloud VM that
-made the commits has no Git credential, so the first push has not happened yet.
-From a machine with Git credentials for `helpvarsai-alt`, run:
+`main` and tag `v0.1.0` are pushed to
+<https://github.com/helpvarsai-alt/packlint>. CI and Release pass. Release
+`v0.1.0` has five archives plus `SHA256SUMS.txt`:
+<https://github.com/helpvarsai-alt/packlint/releases/tag/v0.1.0>
+
+To make the next release:
 
 ```bash
-cd /path/to/packlint
-git branch -m main                                   # if the branch is not already main
-git remote add origin https://github.com/helpvarsai-alt/packlint.git
-git push -u origin main
-git tag -a v0.1.0 -m "packlint v0.1.0"
-git push origin v0.1.0
+git tag -a v0.1.1 -m "packlint v0.1.1"
+git push origin v0.1.1
 ```
 
-The push of `main` runs `.github/workflows/ci.yml` (build with warnings as
-errors, all 76 tests, `sh -n install.sh`). Pushing the `v0.1.0` tag runs
-`.github/workflows/release.yml`, which builds the five platform archives and
-attaches them plus `SHA256SUMS.txt` to the release. Check both runs with:
+The tag push runs `.github/workflows/release.yml`. Check it with:
 
 ```bash
 gh run list --repo helpvarsai-alt/packlint --limit 5
 gh run watch --repo helpvarsai-alt/packlint
 ```
 
-After the release exists, test the real install script once:
+Test the install script once after a release:
 
 ```bash
 PACKLINT_INSTALL_DIR=/tmp/packlint-test sh install.sh
