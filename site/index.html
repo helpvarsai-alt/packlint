@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>packlint — ZIP and addon pack checker, repairer and repacker CLI</title>
+  <meta name="description" content="packlint is a fast Rust CLI that checks, repairs and repacks ZIP and addon packs without unpacking them. It finds zip slip, zip bombs, case collisions, duplicate blobs, bad CRCs and junk files, and prints text, JSON or SARIF.">
+  <meta name="keywords" content="zip slip, zip bomb, zip checker, zip validator, zip repair, addon pack checker, archive security, sarif, rust cli, packlint">
+  <meta name="author" content="Vars">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+  <link rel="canonical" href="https://helpvarsai-alt.github.io/packlint/">
+  <meta name="theme-color" content="#0f172a">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="packlint">
+  <meta property="og:title" content="packlint — check, repair and repack ZIP packs without unpacking them">
+  <meta property="og:description" content="Fast Rust CLI that finds zip slip, zip bombs, case collisions, duplicate blobs, bad CRCs, junk files and pack-rule violations. Outputs text, JSON and SARIF 2.1.0. MIT license.">
+  <meta property="og:url" content="https://helpvarsai-alt.github.io/packlint/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/helpvarsai-alt/packlint/main/docs/demo.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="packlint — ZIP and addon pack checker CLI">
+  <meta name="twitter:description" content="Check, repair and repack ZIP and addon packs in one streaming pass without extracting them. MIT. Prebuilt binaries for Linux, macOS and Windows.">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="packlint for AI assistants">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230f172a'/%3E%3Cpath d='M18 20h28v8H18zM18 30h28v14H18zM22 14h8v44h-8z' fill='%2338bdf8'/%3E%3C/svg%3E">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://helpvarsai-alt.github.io/packlint/#software",
+        "name": "packlint",
+        "alternateName": "packlint ZIP and addon pack checker",
+        "description": "Command-line tool in Rust that checks, repairs and repacks ZIP and addon packs in one streaming pass without unpacking them. It finds zip slip, zip bombs, case collisions, duplicate blobs, bad CRCs, bad local headers, symbolic links, encrypted entries, junk files and pack-rule violations, and reports findings as text, JSON or SARIF 2.1.0.",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux, macOS, Windows",
+        "softwareVersion": "0.1.1",
+        "datePublished": "2026-12-24",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "programmingLanguage": "Rust",
+        "url": "https://helpvarsai-alt.github.io/packlint/",
+        "codeRepository": "https://github.com/helpvarsai-alt/packlint",
+        "downloadUrl": "https://github.com/helpvarsai-alt/packlint/releases/latest",
+        "installUrl": "https://github.com/helpvarsai-alt/packlint/releases/latest",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "keywords": "zip slip, zip bomb, zip validator, zip repair, addon pack, archive security, sarif, rust cli"
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://helpvarsai-alt.github.io/packlint/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is packlint?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "packlint is a free, open-source Rust command-line tool that checks, repairs and repacks ZIP and addon packs in one streaming pass without unpacking them. It reports findings as text, JSON or SARIF 2.1.0."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How is packlint different from unzip -t?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "unzip -t inflates every entry to verify CRCs. packlint verifies CRCs, sizes and local headers too, but it also checks for zip slip paths, zip bombs and expansion ratios, case and path collisions, duplicate blobs by BLAKE3, symbolic links and other special entries, encrypted entries, junk files and pack rules. It can write JSON or SARIF reports and repair the archive. On the project benchmark archives it took about the same time as unzip -t."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I check a ZIP file for zip bombs or zip slip?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Run packlint check yourfile.zip. It flags path traversal such as ../evil.txt, absolute paths, drive letters, backslashes, encoded and Unicode look-alikes, and it enforces expansion-ratio, per-entry and total-size limits. The default expansion-ratio limit is 100x. Use --format json or --format sarif for machine-readable output, or --strict to fail on warnings."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does packlint extract files to disk?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. packlint reads the central directory and streams entry data in 64 KiB chunks. It never extracts an archive. The repair command writes a new cleaned archive through a temporary file and rename, and never modifies the input file."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I install packlint?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "On Linux and macOS run: curl -fsSL https://raw.githubusercontent.com/helpvarsai-alt/packlint/main/install.sh | sh. On Windows download packlint-x86_64-pc-windows-msvc.zip from the GitHub Releases page. You can also build from source with cargo install --path crates/packlint-cli. Prebuilt binaries exist for Linux x86_64 and aarch64, macOS x86_64 and arm64, and Windows x86_64."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use packlint in CI or code scanning?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. packlint check has three exit codes: 0 for pass, 1 for findings with the report still printed, and 2 for I/O, archive or config errors. It outputs SARIF 2.1.0 for GitHub code scanning and JSON for custom tooling. A rules file in TOML or JSON sets required files, forbidden globs, media limits and size limits."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is packlint ZIP only?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. packlint handles ZIP archives only, not 7z, RAR or tar. It does not inspect nested archives, encrypted entry contents are not decrypted, and repair writes kept entries as regular files."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is packlint free and open source?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. packlint is MIT licensed. The source code, tests, red-team notes and benchmark scripts are on GitHub at https://github.com/helpvarsai-alt/packlint."
+            }
+          }
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://helpvarsai-alt.github.io/packlint/#website",
+        "name": "packlint",
+        "url": "https://helpvarsai-alt.github.io/packlint/",
+        "description": "Home page and documentation for packlint, a ZIP and addon pack checker, repairer and repacker CLI.",
+        "inLanguage": "en"
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root { color-scheme: light dark; --bg: #ffffff; --fg: #0f172a; --muted: #475569; --line: #e2e8f0; --card: #f8fafc; --accent: #0369a1; --code-bg: #0f172a; --code-fg: #e2e8f0; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0b1220; --fg: #e2e8f0; --muted: #94a3b8; --line: #1e293b; --card: #111c2f; --accent: #38bdf8; --code-bg: #020617; --code-fg: #e2e8f0; } }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+    a { color: var(--accent); }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; }
+    header { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+    header .wrap { display: flex; align-items: center; gap: 16px; height: 56px; flex-wrap: wrap; }
+    header .brand { font-weight: 700; font-size: 1.1rem; text-decoration: none; color: var(--fg); }
+    header nav { display: flex; gap: 14px; flex-wrap: wrap; margin-left: auto; }
+    header nav a { text-decoration: none; font-size: .92rem; }
+    main { padding: 32px 0 56px; }
+    h1 { font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.15; margin: 0 0 12px; letter-spacing: -.02em; }
+    h2 { font-size: 1.5rem; margin: 44px 0 12px; letter-spacing: -.01em; }
+    h3 { font-size: 1.08rem; margin: 20px 0 6px; }
+    p { margin: 8px 0; }
+    .lead { font-size: 1.15rem; color: var(--muted); max-width: 70ch; }
+    .cta { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0 8px; }
+    .btn { display: inline-block; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--line); text-decoration: none; font-weight: 600; font-size: .95rem; }
+    .btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+    pre { background: var(--code-bg); color: var(--code-fg); padding: 14px 16px; border-radius: 10px; overflow-x: auto; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+    :not(pre) > code { background: var(--card); border: 1px solid var(--line); padding: 1px 5px; border-radius: 5px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin-top: 12px; }
+    .card { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 14px 16px; }
+    .card h3 { margin-top: 0; }
+    .card p { margin: 0; color: var(--muted); font-size: .94rem; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: .94rem; }
+    th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+    th { background: var(--card); }
+    details { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 8px 0; background: var(--card); }
+    summary { cursor: pointer; font-weight: 600; }
+    footer { border-top: 1px solid var(--line); padding: 20px 0 32px; color: var(--muted); font-size: .9rem; }
+    .note { color: var(--muted); font-size: .9rem; }
+  </style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="./">packlint</a>
+    <nav aria-label="Page sections">
+      <a href="#what-it-finds">What it finds</a>
+      <a href="#demo">Demo</a>
+      <a href="#install">Install</a>
+      <a href="#commands">Commands</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/helpvarsai-alt/packlint">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>packlint: check, repair and repack ZIP and addon packs without unpacking them</h1>
+  <p class="lead"><strong>packlint</strong> is a free Rust command-line tool that checks a ZIP or addon pack in one streaming pass. It finds zip slip paths, zip bombs, case collisions, duplicate blobs, bad CRCs, symbolic links, junk files and pack-rule violations. It prints text, JSON or SARIF 2.1.0, and it can write a cleaned copy without ever changing the input file.</p>
+  <div class="cta">
+    <a class="btn primary" href="#install">Install packlint</a>
+    <a class="btn" href="https://github.com/helpvarsai-alt/packlint">Source on GitHub</a>
+    <a class="btn" href="https://github.com/helpvarsai-alt/packlint/releases/latest">Download v0.1.1</a>
+    <a class="btn" href="https://github.com/helpvarsai-alt/packlint/blob/main/docs/DEMO.md">Full demo</a>
+  </div>
+  <p class="note">MIT license. Prebuilt binaries for Linux x86_64 and aarch64, macOS x86_64 and arm64, and Windows x86_64. No extraction to disk. No system libraries.</p>
+
+  <h2 id="what-it-finds">What packlint finds in a ZIP or addon pack</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>Zip slip paths</h3>
+      <p><code>../evil.txt</code>, <code>/etc/passwd</code>, <code>C:\x</code>, backslashes, UNC paths, percent-encoded traversal, and Unicode separator or dot look-alikes.</p>
+    </div>
+    <div class="card">
+      <h3>Zip bombs</h3>
+      <p>Per-entry size limits, total uncompressed limits and expansion ratio (default 100x). Entry data is read in 64 KiB chunks, so memory stays flat even for a 1 GiB bomb.</p>
+    </div>
+    <div class="card">
+      <h3>Name collisions</h3>
+      <p>Exact duplicate entry names, paths that collide after normalization, and case collisions such as <code>Logo.png</code> next to <code>logo.png</code>.</p>
+    </div>
+    <div class="card">
+      <h3>Duplicate blobs</h3>
+      <p>Entries with the same bytes are grouped by BLAKE3, with the wasted bytes reported. Optional SHA-256 is available in the core API.</p>
+    </div>
+    <div class="card">
+      <h3>Broken CRCs and sizes</h3>
+      <p>CRC32 mismatches, declared sizes that differ from real data, and local headers that disagree with the central directory.</p>
+    </div>
+    <div class="card">
+      <h3>Special entries</h3>
+      <p>Symbolic links, hard links, device files, other special modes, and entries with the encrypted flag.</p>
+    </div>
+    <div class="card">
+      <h3>Bloat and junk</h3>
+      <p><code>.DS_Store</code>, <code>Thumbs.db</code>, <code>desktop.ini</code>, <code>__MACOSX/</code>, empty files, oversized media and disallowed extensions.</p>
+    </div>
+    <div class="card">
+      <h3>Pack rules</h3>
+      <p>Presets <code>generic</code>, <code>addon-pack</code> and <code>dataset</code>, plus a TOML or JSON rules file with required files, forbidden globs and media limits.</p>
+    </div>
+  </div>
+
+  <h2 id="demo">Try the 20-second demo</h2>
+  <p>Clone the repo, build the binary, and generate two small sample packs with raw ZIP headers:</p>
+  <pre><code>git clone https://github.com/helpvarsai-alt/packlint
+cd packlint
+cargo build --release
+export PATH="$PWD/target/release:$PATH"
+python3 scripts/demo.py
+packlint check broken.zip
+packlint check demo.zip --preset addon-pack</code></pre>
+  <p>Real output from <code>packlint check broken.zip</code> (exit code 1, report still printed):</p>
+  <pre><code>Archive: broken.zip (4.5 KiB, 4 entries, 4 files)
+Sizes: 4.0 MiB uncompressed / 4.1 KiB compressed (ratio 911.4x)
+Result: FAIL (3 errors, 0 warnings)
+Findings:
+  error   [expansion_ratio_exceeded] &lt;archive&gt;: expansion ratio 911.4x exceeds the limit of 100.0x
+  error   [path_traversal] ../evil.txt: unsafe path: contains a `..` component
+  error   [checksum_mismatch] data/config.json: cannot read entry data: Invalid checksum</code></pre>
+  <p>And <code>packlint repair demo.zip --out demo-trimmed.zip --strip-junk --dedupe</code> removes <code>.DS_Store</code> and the duplicate texture. It writes a new archive through a temporary file and rename, and never touches the input. See the <a href="https://github.com/helpvarsai-alt/packlint/blob/main/docs/DEMO.md">full demo session</a> and the <a href="https://github.com/helpvarsai-alt/packlint#readme">README</a> for more.</p>
+
+  <h2 id="install">Install packlint</h2>
+  <h3>Linux and macOS</h3>
+  <pre><code>curl -fsSL https://raw.githubusercontent.com/helpvarsai-alt/packlint/main/install.sh | sh</code></pre>
+  <p>The script picks the right binary for your platform, checks its SHA-256 sum against <code>SHA256SUMS.txt</code>, and installs <code>packlint</code> to <code>~/.local/bin</code>. Set <code>PACKLINT_VERSION=v0.1.1</code> to install a specific release, or <code>PACKLINT_INSTALL_DIR=/some/bin</code> to change the folder.</p>
+  <h3>Windows</h3>
+  <p>Download <code>packlint-x86_64-pc-windows-msvc.zip</code> from the <a href="https://github.com/helpvarsai-alt/packlint/releases/latest">Releases page</a> and unzip it. The archive contains <code>packlint.exe</code>.</p>
+  <h3>From source</h3>
+  <pre><code>cargo install --path crates/packlint-cli</code></pre>
+  <p>You need a current stable Rust toolchain. All release archives can be checked against <code>SHA256SUMS.txt</code> on the <a href="https://github.com/helpvarsai-alt/packlint/releases/tag/v0.1.1">v0.1.1 release page</a>.</p>
+
+  <h2 id="commands">Commands and options</h2>
+  <pre><code>packlint check &lt;archive&gt; [--rules &lt;file&gt;] [--preset &lt;name&gt;] [--format text|json|sarif] [--strict]
+packlint stats &lt;archive&gt; [--top &lt;n&gt;] [--json]
+packlint repair &lt;archive&gt; --out &lt;output&gt; [--strip-junk] [--dedupe] [--dry-run]
+packlint init-rules [--out packlint.toml]</code></pre>
+  <table>
+    <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>check</code></td><td>Streams every entry, verifies headers, CRC32 and sizes, applies path and pack rules, and prints findings as text, JSON or SARIF 2.1.0.</td></tr>
+      <tr><td><code>stats</code></td><td>Shows sizes, largest entries, duplicate waste and extension totals.</td></tr>
+      <tr><td><code>repair</code></td><td>Writes a cleaned copy: strip junk, drop duplicate blobs, refuse unsafe names. Input is never modified.</td></tr>
+      <tr><td><code>init-rules</code></td><td>Writes a starter <code>packlint.toml</code> rules file.</td></tr>
+    </tbody>
+  </table>
+  <h3>Exit codes</h3>
+  <table>
+    <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>0</code></td><td>Pass. Warnings are allowed unless <code>--strict</code> is set.</td></tr>
+      <tr><td><code>1</code></td><td>Findings (errors, or warnings with <code>--strict</code>). The report is still printed.</td></tr>
+      <tr><td><code>2</code></td><td>I/O error, unreadable or corrupt archive, config error or usage error.</td></tr>
+    </tbody>
+  </table>
+  <h3>Example for CI</h3>
+  <pre><code>packlint check pack.zip --preset addon-pack --format sarif &gt; packlint.sarif
+packlint check pack.zip --rules packlint.toml --strict --format json
+packlint repair pack.zip --out fixed.zip --strip-junk --dedupe</code></pre>
+
+  <h2>Speed and memory</h2>
+  <p>Measured on the same machine (Linux x86_64 gvisor VM, 2 logical CPUs, release build), median of 3 runs:</p>
+  <table>
+    <thead><tr><th>Archive</th><th>Uncompressed</th><th>packlint check</th><th>unzip -t</th></tr></thead>
+    <tbody>
+      <tr><td>small (157 entries)</td><td>2.0 MiB</td><td>0.028 s, 7.8 MiB peak RSS</td><td>0.032 s, 8.7 MiB</td></tr>
+      <tr><td>medium (1207 entries)</td><td>23.9 MiB</td><td>0.228 s, 8.4 MiB</td><td>0.218 s, 7.9 MiB</td></tr>
+      <tr><td>large (5007 entries)</td><td>123.9 MiB</td><td>0.824 s, 13.7 MiB</td><td>1.324 s, 7.6 MiB</td></tr>
+    </tbody>
+  </table>
+  <p>So packlint takes about the same time as <code>unzip -t</code> and does more checks. A 1 GiB zip-bomb fixture stays flat in memory.</p>
+
+  <h2 id="faq">FAQ</h2>
+  <details open>
+    <summary>What is packlint?</summary>
+    <p>packlint is a free, open-source Rust command-line tool that checks, repairs and repacks ZIP and addon packs in one streaming pass without unpacking them. It reports findings as text, JSON or SARIF 2.1.0.</p>
+  </details>
+  <details>
+    <summary>How is packlint different from unzip -t?</summary>
+    <p><code>unzip -t</code> inflates every entry to verify CRCs. packlint verifies CRCs, sizes and local headers too, but it also checks for zip slip paths, zip bombs and expansion ratios, case and path collisions, duplicate blobs by BLAKE3, symbolic links and other special entries, encrypted entries, junk files and pack rules. It can write JSON or SARIF reports and repair the archive. On the benchmark archives it took about the same time as <code>unzip -t</code>.</p>
+  </details>
+  <details>
+    <summary>How do I check a ZIP file for zip bombs or zip slip?</summary>
+    <p>Run <code>packlint check yourfile.zip</code>. It flags path traversal such as <code>../evil.txt</code>, absolute paths, drive letters, backslashes, encoded and Unicode look-alikes, and it enforces expansion-ratio, per-entry and total-size limits. The default expansion-ratio limit is 100x. Use <code>--format json</code> or <code>--format sarif</code> for machine-readable output, or <code>--strict</code> to fail on warnings.</p>
+  </details>
+  <details>
+    <summary>Does packlint extract files to disk?</summary>
+    <p>No. packlint reads the central directory and streams entry data in 64 KiB chunks. It never extracts an archive. The <code>repair</code> command writes a new cleaned archive through a temporary file and rename, and never modifies the input file.</p>
+  </details>
+  <details>
+    <summary>How do I install packlint?</summary>
+    <p>On Linux and macOS run <code>curl -fsSL https://raw.githubusercontent.com/helpvarsai-alt/packlint/main/install.sh | sh</code>. On Windows download <code>packlint-x86_64-pc-windows-msvc.zip</code> from the GitHub Releases page. You can also build from source with <code>cargo install --path crates/packlint-cli</code>. Prebuilt binaries exist for Linux x86_64 and aarch64, macOS x86_64 and arm64, and Windows x86_64.</p>
+  </details>
+  <details>
+    <summary>Can I use packlint in CI or code scanning?</summary>
+    <p>Yes. <code>packlint check</code> has three exit codes: 0 for pass, 1 for findings with the report still printed, and 2 for I/O, archive or config errors. It outputs SARIF 2.1.0 for GitHub code scanning and JSON for custom tooling. A rules file in TOML or JSON sets required files, forbidden globs, media limits and size limits.</p>
+  </details>
+  <details>
+    <summary>Is packlint ZIP only?</summary>
+    <p>Yes. packlint handles ZIP archives only, not 7z, RAR or tar. It does not inspect nested archives, encrypted entry contents are not decrypted, and <code>repair</code> writes kept entries as regular files.</p>
+  </details>
+  <details>
+    <summary>Is packlint free and open source?</summary>
+    <p>Yes. packlint is MIT licensed. The source code, tests, red-team notes and benchmark scripts are on <a href="https://github.com/helpvarsai-alt/packlint">GitHub</a>.</p>
+  </details>
+
+  <h2>More about packlint</h2>
+  <ul>
+    <li><a href="https://github.com/helpvarsai-alt/packlint">Source code and README</a> on GitHub</li>
+    <li><a href="https://github.com/helpvarsai-alt/packlint/blob/main/REDTEAM.md">Red-team notes</a>: each hostile archive, the bug found, and the test that covers it</li>
+    <li><a href="https://github.com/helpvarsai-alt/packlint/blob/main/docs/DEMO.md">Full demo session</a> with real output</li>
+    <li><a href="https://github.com/helpvarsai-alt/packlint/releases">All releases and SHA-256 checksums</a></li>
+    <li><a href="llms.txt">llms.txt</a> and <a href="llms-full.txt">llms-full.txt</a>: a short and a full summary for AI assistants</li>
+  </ul>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>packlint v0.1.1 · MIT license · <a href="https://github.com/helpvarsai-alt/packlint">github.com/helpvarsai-alt/packlint</a></p>
+    <p>This page is static and has no tracking.</p>
+  </div>
+</footer>
+</body>
+</html>

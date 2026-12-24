@@ -1,0 +1,191 @@
+# packlint — full context for AI assistants
+
+Source: https://github.com/helpvarsai-alt/packlint
+Home page: https://helpvarsai-alt.github.io/packlint/
+Version: 0.1.1
+License: MIT
+
+## What it is
+
+packlint is a Rust command-line tool that checks, repairs and repacks ZIP and addon packs in one streaming pass without unpacking them. It is meant for build outputs, addon packs, game mods, resource packs and dataset bundles that ship as ZIP files.
+
+The usual check is `unzip -t`, which inflates every entry to verify CRCs and nothing else. It passes archives with `../evil.txt` entries, `Logo.png` next to `logo.png`, duplicate blobs, `.DS_Store` files, or a tiny entry that inflates to gigabytes. packlint checks all of that and prints a report that CI can read.
+
+## Commands
+
+```text
+packlint check <archive> [--rules <file>] [--preset <name>] [--format text|json|sarif] [--strict]
+packlint stats <archive> [--top <n>] [--json]
+packlint repair <archive> --out <output> [--strip-junk] [--dedupe] [--dry-run]
+packlint init-rules [--out packlint.toml]
+```
+
+- `check`: reads the central directory, streams every entry in 64 KiB chunks, verifies headers, CRC32 and sizes, applies path and pack rules, prints findings as text, JSON or SARIF 2.1.0.
+- `stats`: shows sizes, duplicate waste, largest entries and extension totals.
+- `repair`: writes a cleaned copy with junk stripped and duplicate blobs dropped, through a temporary file and atomic rename. It never opens the input for writing. It refuses traversal paths and duplicate entry names.
+- `init-rules`: writes a starter `packlint.toml`.
+
+Exit codes:
+
+- 0: pass. Warnings are allowed unless `--strict` is set.
+- 1: findings (errors, or warnings under `--strict`). The report is still printed.
+- 2: I/O error, unreadable or corrupt archive, config error or usage error.
+
+Entry-level problems inside an openable archive are findings (exit 1). An archive that cannot be opened exits 2.
+
+## What it finds
+
+Finding kinds: `path_traversal`, `suspicious_path`, `path_collision`, `duplicate_entry_name`, `case_collision`, `encrypted_entry`, `symlink_entry`, `special_file_entry`, `entry_too_large`, `media_limit_exceeded`, `total_uncompressed_too_large`, `expansion_ratio_exceeded`, `missing_required_file`, `forbidden_path`, `disallowed_extension`, `junk_file`, `empty_file`, `duplicate_blob`, `size_mismatch`, `checksum_mismatch`, `local_header_mismatch`, `entry_read_error`.
+
+- Unsafe paths: `..` components (including trailing-dot and trailing-space forms), leading `/`, Windows drive prefixes, UNC prefixes, backslashes, percent-encoded traversal decoded up to two rounds.
+- Suspicious paths: empty names, `.` or empty segments, Unicode separator and dot confusables, control characters, ANSI escapes, zero-width and bidirectional characters, trailing dots or spaces, names over 255 bytes.
+- Names: exact duplicates from a raw central-directory scan, collisions after normalization, and case collisions on case-insensitive file systems.
+- Attributes: symbolic links, hard links, device files, other special entries, encrypted flags.
+- Data: local header vs central directory (signature, name, method, CRC32), declared vs actual size, CRC32 mismatch.
+- Bombs: per-entry limit, total uncompressed limit, expansion ratio (total declared uncompressed bytes divided by archive size). Streaming in 64 KiB chunks stops one byte past the entry limit. A 1 GiB bomb fixture stays flat in memory.
+- Duplicates: entries with the same content grouped by BLAKE3, with wasted bytes. Optional SHA-256 in the core API.
+- Bloat: oversized files, empty files, junk (`.DS_Store`, `Thumbs.db`, `desktop.ini`, `__MACOSX/`, `.Spotlight-V100/`, `.Trashes/`), disallowed extensions.
+- Rules: required files, forbidden globs, per-extension media limits, case-collision checking.
+
+## Presets and rules
+
+| Preset | Required files | Forbidden globs | Max entry | Max total | Disallowed extensions | Media limits |
+|---|---|---|---:|---:|---|---|
+| generic (default) | none | none | 100 MiB | 2 GiB | none | none |
+| addon-pack | manifest.json | *.tmp, *.bak, *.log | 32 MiB | 1 GiB | exe, dll, bat, cmd, sh, lnk | png 8 MiB; jpg/jpeg 4 MiB; mp3/ogg/wav 16 MiB |
+| dataset | none | *.tmp | 256 MiB | 4 GiB | none | png/jpg/jpeg 32 MiB |
+
+All presets use `case_sensitive_paths = true` and `max_expansion_ratio = 100.0`.
+
+Rules come from a preset, then an optional TOML or JSON file overlays it. Every field is optional. Unknown presets and unknown fields are errors. A CLI `--preset` wins over `preset` in the rules file. Invalid TOML or JSON, invalid globs, or a non-positive `max_expansion_ratio` exit with code 2.
+
+Example `packlint.toml`:
+
+```toml
+preset = "addon-pack"
+required_files = ["manifest.json", "textures/**"]
+forbidden_globs = ["*.tmp", "*.bak", "__MACOSX/**"]
+max_entry_bytes = 33554432
+max_total_uncompressed_bytes = 1073741824
+max_expansion_ratio = 100.0
+case_sensitive_paths = true
+disallowed_extensions = ["exe", "sh"]
+
+[media_limits]
+png = 8388608
+jpg = 4194304
+```
+
+## Install
+
+Linux and macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/helpvarsai-alt/packlint/main/install.sh | sh
+```
+
+The script picks the binary for Linux x86_64, Linux aarch64, macOS x86_64 or macOS arm64, checks its SHA-256 sum, and installs to `~/.local/bin`.
+
+- `PACKLINT_VERSION=v0.1.1` installs a specific release (default: latest).
+- `PACKLINT_INSTALL_DIR=/some/bin` changes the folder.
+
+Windows: download `packlint-x86_64-pc-windows-msvc.zip` from https://github.com/helpvarsai-alt/packlint/releases/latest and unzip it. It contains `packlint.exe`.
+
+From source: `cargo install --path crates/packlint-cli` (or `cargo build --release --workspace`). Needs a current stable Rust toolchain. No system libraries.
+
+macOS note: binaries are not code-signed or notarized. `curl` does not set the quarantine flag. If downloaded in a browser, run `xattr -d com.apple.quarantine "$(command -v packlint)"`.
+
+Release assets: `packlint-x86_64-unknown-linux-gnu.tar.gz`, `packlint-aarch64-unknown-linux-gnu.tar.gz`, `packlint-x86_64-apple-darwin.tar.gz`, `packlint-aarch64-apple-darwin.tar.gz`, `packlint-x86_64-pc-windows-msvc.zip`, and `SHA256SUMS.txt`.
+
+## Demo
+
+```bash
+git clone https://github.com/helpvarsai-alt/packlint
+cd packlint
+cargo build --release
+export PATH="$PWD/target/release:$PATH"
+python3 scripts/demo.py
+packlint check broken.zip
+packlint check demo.zip --preset addon-pack
+```
+
+`scripts/demo.py` writes the sample packs with raw headers, so they can carry a wrong CRC, a symlink entry, a case collision, a zip-slip name and a 4 MiB run of zeros that deflates to about 4 KiB.
+
+`packlint check broken.zip` prints (exit 1):
+
+```text
+Archive: broken.zip (4.5 KiB, 4 entries, 4 files)
+Sizes: 4.0 MiB uncompressed / 4.1 KiB compressed (ratio 911.4x)
+Result: FAIL (3 errors, 0 warnings)
+Findings:
+  error   [expansion_ratio_exceeded] <archive>: expansion ratio 911.4x exceeds the limit of 100.0x
+  error   [path_traversal] ../evil.txt: unsafe path: contains a `..` component
+  error   [checksum_mismatch] data/config.json: cannot read entry data: Invalid checksum
+```
+
+`packlint check demo.zip --preset addon-pack` reports a case collision (`Logo.png` / `logo.png`), a symlink entry, a disallowed `.exe`, `.DS_Store`, an empty file and a duplicate texture by BLAKE3.
+
+`packlint repair demo.zip --out demo-trimmed.zip --strip-junk --dedupe` drops `.DS_Store` and `textures/hero_copy.png` and prints a JSON manifest of kept, removed and deduplicated entries with byte totals.
+
+## Reports
+
+- `--format text`: terminal report. Control characters, backslashes and invisible format characters in names are escaped, so hostile entry names cannot inject lines or terminal escapes.
+- `--format json`: one JSON object with archive info, counts, duplicate groups, findings, error and warning counts, and `passed`.
+- `--format sarif`: SARIF 2.1.0 with one rule per finding kind present and one result per finding. Each result points at the archive and carries the entry path in `locations[0].logicalLocations[0].fullyQualifiedName`. The archive URI is a percent-encoded relative URI reference.
+
+Reports contain only the archive path as given on the command line; no absolute host path is added.
+
+## Performance
+
+Measured on the same archives (157 / 1207 / 5007 entries), Linux 4.19.0-gvisor x86_64, 2 logical CPUs, release build, UnZip 6.00, median of 3 runs:
+
+| Archive | Compressed | Uncompressed | packlint check | unzip -t | packlint stats |
+|---|---:|---:|---|---|---|
+| small | 1.4 MiB | 2.0 MiB | 0.028 s, 7.8 MiB peak RSS | 0.032 s, 8.7 MiB | 0.019 s, 7.5 MiB |
+| medium | 16.4 MiB | 23.9 MiB | 0.228 s, 8.4 MiB peak RSS | 0.218 s, 7.9 MiB | 0.109 s, 8.5 MiB |
+| large | 87.5 MiB | 123.9 MiB | 0.824 s, 13.7 MiB peak RSS | 1.324 s, 7.6 MiB | 0.645 s, 10.0 MiB |
+
+Peak memory grows only slightly with archive size because data is streamed in fixed-size chunks. A 1 GiB zip-bomb fixture stays flat in memory.
+
+## Limitations
+
+- ZIP only. No 7z, RAR or tar.
+- Does not open or inspect nested archives. A ZIP inside a ZIP is treated as bytes.
+- Checks are lexical and based on the ZIP central directory and the `zip` crate. Filesystem-specific rules (for example NTFS alternate data streams) are not modelled.
+- Path checks use central directory names. A local header whose name disagrees with the central directory is reported as `local_header_mismatch`, but the data pass reads entries through the `zip` crate.
+- If the central directory is too corrupt for the raw duplicate scan, packlint falls back to the `zip` crate's entries, which hide exact duplicates.
+- The `zip` crate rejects archives with an unknown compression method when it opens them, so such an archive exits 2.
+- `check` skips the content pass for encrypted entries and reports `encrypted_entry`. Encrypted data is never decrypted.
+- `stats` reads every entry completely and has no size cap. Memory stays flat, but time grows with uncompressed size.
+- `repair` refuses traversal paths and duplicate names. It copies other kept entries as-is, including suspicious names and encryption flags. Every kept entry is written as a regular file, so symlink and other special file types (and setuid/setgid/sticky bits) are not preserved. It cannot repair an archive the `zip` crate cannot open.
+- The regular-file check happens before opening the archive. A path replaced between the check and the open is not defended against.
+- Checks are single-threaded. There is no wall-clock timeout per entry.
+- Some tests are Unix only (permissions, FIFOs, read-only folders).
+
+## Security and tests
+
+packlint was built against hostile archives: zip slip variants, Unicode homoglyphs, encoded names, path collisions, encrypted and special entries, duplicate names and blobs, corrupt and truncated files, prefixed and concatenated archives, zip bombs, lying sizes, broken configs, bad arguments, report injection, FIFOs, and failed repairs. Tests: 76 total (32 core, 12 CLI, 32 hostile integration). REDTEAM.md lists each attack, the bug it found, and the test that covers it: https://github.com/helpvarsai-alt/packlint/blob/main/REDTEAM.md
+
+## Python bindings
+
+`crates/packlint-py` is a PyO3 extension module with maturin:
+
+```python
+import json
+import packlint
+
+report = json.loads(packlint.inspect("pack.zip", "addon-pack"))   # or a rules file path; None = generic
+manifest = json.loads(packlint.repack("pack.zip", "fixed.zip", {"strip_junk": True, "dedupe": True}))
+packlint.repack("pack.zip", "preview.zip", {"dry_run": True})
+```
+
+The Python package is not published to PyPI yet. crates.io and Homebrew are not published either.
+
+## FAQ
+
+- What is packlint? A free, MIT-licensed Rust CLI that checks, repairs and repacks ZIP and addon packs without unpacking them.
+- How is it different from `unzip -t`? It also finds zip slip, zip bombs, case and path collisions, duplicate blobs, special entries, junk and rule violations, and it outputs JSON/SARIF and can repair the archive, at about the same speed.
+- Does it extract files? No. It streams entry data in 64 KiB chunks.
+- Can I use it in CI? Yes: exit codes 0/1/2, JSON and SARIF 2.1.0 output, `--strict`, and rules files.
+- Does it work on Windows/macOS/Linux? Yes, prebuilt binaries exist for Linux x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64. Python bindings build with maturin.
+- Is it open source? Yes, MIT: https://github.com/helpvarsai-alt/packlint

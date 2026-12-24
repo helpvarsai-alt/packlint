@@ -1,0 +1,49 @@
+# packlint
+
+> packlint checks, repairs and repacks ZIP and addon packs in one streaming pass without unpacking them. It is a free, MIT-licensed Rust CLI with prebuilt binaries for Linux, macOS and Windows.
+
+Key facts:
+
+- Name: packlint (version 0.1.1)
+- License: MIT
+- Language: Rust (workspace: packlint-core, packlint-cli, optional PyO3 bindings in packlint-py)
+- Repository: https://github.com/helpvarsai-alt/packlint
+- Home page: https://helpvarsai-alt.github.io/packlint/
+- Releases: https://github.com/helpvarsai-alt/packlint/releases/latest
+- Install (Linux/macOS): `curl -fsSL https://raw.githubusercontent.com/helpvarsai-alt/packlint/main/install.sh | sh`
+- Install (Windows): download `packlint-x86_64-pc-windows-msvc.zip` from the Releases page
+- Install (source): `cargo install --path crates/packlint-cli`
+- Works on: ZIP archives only (not 7z, RAR or tar). Does not extract or inspect nested archives.
+- Output formats: text, JSON, SARIF 2.1.0
+- Exit codes: 0 pass, 1 findings (report still printed), 2 I/O, archive, config or usage error
+
+Commands:
+
+```text
+packlint check <archive> [--rules <file>] [--preset <name>] [--format text|json|sarif] [--strict]
+packlint stats <archive> [--top <n>] [--json]
+packlint repair <archive> --out <output> [--strip-junk] [--dedupe] [--dry-run]
+packlint init-rules [--out packlint.toml]
+```
+
+What `packlint check` finds:
+
+- Zip slip: `..` paths, absolute paths, drive letters, backslashes, UNC paths, percent-encoded traversal, Unicode separators and dot confusables.
+- Zip bombs: per-entry size limit, total uncompressed limit, expansion ratio (default limit 100x). Entry data is streamed in 64 KiB chunks, so memory stays flat.
+- Name problems: exact duplicate entry names, paths that collide after normalization, case collisions (`Logo.png` vs `logo.png`).
+- Duplicate blobs: entries with identical bytes, grouped by BLAKE3, with wasted bytes.
+- Integrity: bad CRC32, declared size different from real data, local header that disagrees with the central directory.
+- Special entries: symbolic links, hard links, device files, encrypted entries.
+- Bloat: `.DS_Store`, `Thumbs.db`, `desktop.ini`, `__MACOSX/`, empty files, oversized media, disallowed extensions.
+- Pack rules: presets `generic`, `addon-pack`, `dataset`, plus a TOML or JSON rules file (required files, forbidden globs, media limits, size limits).
+
+Known limits: ZIP only, no nested-archive inspection, encrypted entry contents are not decrypted, `repair` writes kept entries as regular files (symlink modes are not preserved).
+
+## Docs
+
+- [Home page](https://helpvarsai-alt.github.io/packlint/): overview, demo, install, commands, FAQ.
+- [Full LLM context](https://helpvarsai-alt.github.io/packlint/llms-full.txt): one-page text version of the docs.
+- [README](https://github.com/helpvarsai-alt/packlint/blob/main/README.md): full feature tables, rules format, limits, benchmarks.
+- [Demo](https://github.com/helpvarsai-alt/packlint/blob/main/docs/DEMO.md): a copy-paste session with real output.
+- [Red-team notes](https://github.com/helpvarsai-alt/packlint/blob/main/REDTEAM.md): hostile inputs, bugs found, fixes and tests.
+- [Releases](https://github.com/helpvarsai-alt/packlint/releases): binaries and `SHA256SUMS.txt`.

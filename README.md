@@ -5,6 +5,8 @@
 
 **packlint** checks, repairs and repacks ZIP and addon packs in one streaming pass, without unpacking them.
 
+Home page, FAQ and summary for AI tools: <https://helpvarsai-alt.github.io/packlint/> ([llms.txt](https://helpvarsai-alt.github.io/packlint/llms.txt))
+
 ![packlint terminal demo](docs/demo.svg)
 
 ## The 20-second demo
