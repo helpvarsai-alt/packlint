@@ -337,25 +337,32 @@ Code, README, demo recording and release notes:
 
 ## Publishing later
 
-The repository and the `v0.1.0` release are live. crates.io, PyPI and Homebrew
+The repository and the `v0.1.1` release are live. crates.io, PyPI and Homebrew
 are not done yet. These are the exact commands Vars would run when the project
 is ready to publish.
 
 ### 1. Repository and release (done)
 
-`main` and tag `v0.1.0` are pushed to
+`main` and tag `v0.1.1` are pushed to
 <https://github.com/helpvarsai-alt/packlint>. CI and Release pass. Release
-`v0.1.0` has five archives plus `SHA256SUMS.txt`:
-<https://github.com/helpvarsai-alt/packlint/releases/tag/v0.1.0>
+`v0.1.1` has five archives plus `SHA256SUMS.txt`:
+<https://github.com/helpvarsai-alt/packlint/releases/tag/v0.1.1>
 
 To make the next release:
 
 ```bash
-git tag -a v0.1.1 -m "packlint v0.1.1"
-git push origin v0.1.1
+git tag -a v0.1.2 -m "packlint v0.1.2"
+git push origin v0.1.2
 ```
 
-The tag push runs `.github/workflows/release.yml`. Check it with:
+The tag push runs `.github/workflows/release.yml`. To rebuild and republish an
+existing tag, dispatch the workflow by hand with the tag input:
+
+```bash
+gh workflow run release.yml --repo helpvarsai-alt/packlint --ref main -f tag=v0.1.1
+```
+
+Check the run with:
 
 ```bash
 gh run list --repo helpvarsai-alt/packlint --limit 5
@@ -402,14 +409,14 @@ gh repo create helpvarsai-alt/homebrew-packlint --public --description "Homebrew
 gh repo clone helpvarsai-alt/homebrew-packlint
 mkdir -p homebrew-packlint/Formula
 # Write homebrew-packlint/Formula/packlint.rb with:
-#   url = "https://github.com/helpvarsai-alt/packlint/releases/download/v0.1.0/packlint-x86_64-apple-darwin.tar.gz"
+#   url = "https://github.com/helpvarsai-alt/packlint/releases/download/v0.1.1/packlint-x86_64-apple-darwin.tar.gz"
 #   sha256 = "<from SHA256SUMS.txt>"
-#   version "0.1.0"
+#   version "0.1.1"
 #   license "MIT"
 #   install the "packlint" binary from the tarball (and an arm64 bottle later)
 cd homebrew-packlint
 git add Formula/packlint.rb
-git commit -m "Add packlint 0.1.0 formula"
+git commit -m "Add packlint 0.1.1 formula"
 git push
 brew audit --strict --new helpvarsai-alt/packlint/packlint
 brew install helpvarsai-alt/packlint/packlint

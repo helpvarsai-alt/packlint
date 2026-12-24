@@ -133,7 +133,7 @@ The script picks the right binary for Linux x86_64, Linux aarch64, macOS x86_64
 or macOS arm64, checks its SHA-256 sum, and installs `packlint` to
 `~/.local/bin`. Options:
 
-- `PACKLINT_VERSION=v0.1.0` installs a specific release (default: latest).
+- `PACKLINT_VERSION=v0.1.1` installs a specific release (default: latest).
 - `PACKLINT_INSTALL_DIR=/some/bin` changes the destination folder.
 
 ### Windows
